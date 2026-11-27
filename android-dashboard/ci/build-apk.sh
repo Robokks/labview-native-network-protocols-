@@ -9,7 +9,7 @@ TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 mkdir -p "$OUT" "$TMP/classes" "$TMP/dex"
 # Gradle normally supplies these manifest attributes.
-sed 's/<manifest /<manifest package="io.robokks.dstpdashboard" android:versionCode="3" android:versionName="0.2.1" /' app/src/main/AndroidManifest.xml > "$TMP/AndroidManifest.xml"
+sed 's/<manifest /<manifest package="io.robokks.dstpdashboard" android:versionCode="5" android:versionName="0.5.0" /' app/src/main/AndroidManifest.xml > "$TMP/AndroidManifest.xml"
 find app/src/main/java -name '*.java' -print0 | xargs -0 javac -encoding UTF-8 --release 8 -classpath "$JAR" -d "$TMP/classes"
 jar cf "$TMP/classes.jar" -C "$TMP/classes" .
 "$BT/d8" --min-api 26 --lib "$JAR" --output "$TMP/dex" "$TMP/classes.jar"
