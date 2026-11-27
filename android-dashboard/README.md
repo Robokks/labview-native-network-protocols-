@@ -1,4 +1,4 @@
-# LabVIEW Front Panel for Android (0.1.0)
+# LabVIEW Front Panel for Android (0.2.0)
 Native Java Android app, read-only DataSocket v3, no PC gateway or WebView.
 Uses the wire format documented by this repository. Android 8+.
 ## Setup
@@ -12,3 +12,6 @@ JDK 17, Gradle 8.9, Android SDK 35. From this directory: gradle :app:testDebugUn
 Actions runs the same commands and uploads APK and test report. Local tests cover handshake encoding, mode 3, captured 2D array and attributed scalar, frame size and fragmented read, and mock server.
 ## Limits
 Initial version: one server per dashboard, up to 80 indicators, responsive reorderable grid (not free-position or per-widget resize). Numeric, LED, text, horizontal gauge/bar, scalar trend and numeric array plot. Trend samples latest values at 5 Hz, not a lossless logger. Waveform decoder displays Y only; nested clusters are list values. Unsupported types report errors. No discovery, control writes, authentication, background acquisition or multi-dashboard profiles. Auto reconnect on socket failure; quiet data becomes stale after 3 seconds. Real NI server and physical Android UI need acceptance testing. Not a safety or control interface.
+
+## Tag mapping
+Tags menu: enter multiple item names (one per line), save, connect; snapshot shows detected data type, array length and first six indexed values. Indicators can bind by choosing a tag or typing an item name. A blank index means direct scalar/whole numeric array; a nonnegative index selects one element (zero-based). Invalid index/type is shown as a binding error, never silently substituted. Indicator tags and independently configured tags share one deduplicated subscription set. Multiple tags on one host are supported, not multiple servers. Tags are user-entered, not server-discovered.
