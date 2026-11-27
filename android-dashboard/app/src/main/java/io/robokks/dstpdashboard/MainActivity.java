@@ -11,7 +11,7 @@ import org.json.*;
 import java.util.*;
 
 public class MainActivity extends Activity {
- static final int BG=0xff101821,CARD=0xff1c2937,INK=0xffe6edf4,MUTED=0xffa1b5c6,ACCENT=0xff45d6b3,WARN=0xffffbd66;
+ int BG,CARD,INK,MUTED,ACCENT,WARN,TRACK,FACE,BORDER; boolean dark=true,glass=true,kiosk=false,paused=false; String theme="System",screen="Dashboard",page="Main"; int refresh=200,stale=3000; final ArrayList<String> pages=new ArrayList<>(); final Map<String,TextView> tagViews=new LinkedHashMap<>(); TextView alarmText; FrameLayout canvas; int cell=1;
  static final String[] KINDS={"Numeric","LED","Text","Gauge","Bar","Trend","Array"};
  final ArrayList<Widget> widgets=new ArrayList<>();
  final LinkedHashSet<String> tags=new LinkedHashSet<>();
@@ -23,59 +23,73 @@ public class MainActivity extends Activity {
  android.content.SharedPreferences prefs;
  static class Widget {
   String id=UUID.randomUUID().toString(),title="Indicator",item="MotorSpeed",unit="rpm",kind="Numeric";
-  double min=0,max=3000; int decimals=1,index=-1;
-  JSONObject json() throws JSONException{return new JSONObject().put("id",id).put("title",title).put("item",item).put("unit",unit).put("kind",kind).put("min",min).put("max",max).put("decimals",decimals).put("index",index);}
-  static Widget read(JSONObject o){Widget w=new Widget();w.id=o.optString("id",w.id);w.title=o.optString("title",w.title);w.item=o.optString("item",w.item);w.unit=o.optString("unit",w.unit);w.kind=o.optString("kind",w.kind);w.min=o.optDouble("min",0);w.max=o.optDouble("max",3000);w.decimals=Math.max(0,Math.min(6,o.optInt("decimals",1)));w.index=Math.max(-1,o.optInt("index",-1));return w;}
+  double min=0,max=3000; int decimals=1,index=-1,x=-1,y=-1,cols=6,height=5; String page="Main",group=""; boolean locked=false,alarm=false;
+  JSONObject json() throws JSONException{return new JSONObject().put("id",id).put("title",title).put("item",item).put("unit",unit).put("kind",kind).put("min",min).put("max",max).put("decimals",decimals).put("index",index).put("page",page).put("x",x).put("y",y).put("cols",cols).put("height",height).put("locked",locked).put("alarm",alarm).put("group",group);}
+  static Widget read(JSONObject o){Widget w=new Widget();w.id=o.optString("id",w.id);w.title=o.optString("title",w.title);w.item=o.optString("item",w.item);w.unit=o.optString("unit",w.unit);w.kind=o.optString("kind",w.kind);w.min=o.optDouble("min",0);w.max=o.optDouble("max",3000);w.decimals=Math.max(0,Math.min(6,o.optInt("decimals",1)));w.index=Math.max(-1,Math.min(65535,o.optInt("index",-1)));w.page=o.optString("page","Main");w.cols=Math.max(3,Math.min(12,o.optInt("cols",6)));w.height=Math.max(3,Math.min(16,o.optInt("height",w.kind.equals("Gauge")?7:5)));w.x=o.optInt("x",-1);w.y=o.optInt("y",-1);w.locked=o.optBoolean("locked");w.alarm=o.optBoolean("alarm");w.group=o.optString("group","");return w;}
  }
  static class SampleHistory {String id;ArrayDeque<Double> values=new ArrayDeque<>();long last=Long.MIN_VALUE;SampleHistory(String id){this.id=id;}}
  SampleHistory history(String id){for(SampleHistory h:histories)if(h.id.equals(id))return h;SampleHistory h=new SampleHistory(id);histories.add(h);return h;}
  int dp(float x){return (int)(x*getResources().getDisplayMetrics().density+.5f);}
  TextView label(String text,int size,int color){TextView t=new TextView(this);t.setText(text);t.setTextSize(size);t.setTextColor(color);return t;}
  GradientDrawable shape(int color,int radius){GradientDrawable g=new GradientDrawable();g.setColor(color);g.setCornerRadius(dp(radius));return g;}
- @Override public void onCreate(Bundle b){super.onCreate(b);prefs=getSharedPreferences("dashboard_v1",MODE_PRIVATE);load();makeUi();ui.post(tick);}
- void load(){host=prefs.getString("host","");port=prefs.getInt("port",3015);columns=prefs.getInt("columns",2);
+ @Override public void onCreate(Bundle b){prefs=getSharedPreferences("dashboard_v1",MODE_PRIVATE);theme=prefs.getString("theme","System");applyTheme();super.onCreate(b);load();makeUi();ui.post(tick);}
+ void applyTheme(){dark=theme.equals("Dark")||(theme.equals("System")&&(getResources().getConfiguration().uiMode&48)==32);setTheme(dark?android.R.style.Theme_Material_NoActionBar:android.R.style.Theme_Material_Light_NoActionBar);BG=dark?0xff101923:0xffedf4f9;CARD=dark?0xff223443:0xfff9fcff;INK=dark?0xfff1f5f9:0xff172b3b;MUTED=dark?0xff9fb4c5:0xff536879;ACCENT=dark?0xff54dfc1:0xff007d78;WARN=dark?0xffffbd66:0xffa14d00;TRACK=dark?0xff43566b:0xffc6d7e3;FACE=dark?0xff111c28:0xffe7f0f6;BORDER=dark?0xff50677c:0xffb9cddc;}
+ GradientDrawable glassCard(){GradientDrawable g=new GradientDrawable(GradientDrawable.Orientation.TL_BR,glass?new int[]{dark?0xdb2c4355:0xeaffffff,dark?0xc0182734:0xcce0edf6}:new int[]{CARD,CARD});g.setCornerRadius(dp(15));g.setStroke(dp(1),BORDER);return g;}
+ AlertDialog.Builder dialog(){return new AlertDialog.Builder(this,dark?android.R.style.Theme_Material_Dialog_Alert:android.R.style.Theme_Material_Light_Dialog_Alert);}
+ void windowMode(){getWindow().setStatusBarColor(BG);getWindow().setNavigationBarColor(BG);getWindow().getDecorView().setSystemUiVisibility(kiosk&&!edit&&screen.equals("Dashboard")?5894:dark?0:View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);}
+
+ void load(){host=prefs.getString("host","");port=prefs.getInt("port",3015);columns=prefs.getInt("columns",2);glass=prefs.getBoolean("glass",true);kiosk=prefs.getBoolean("kiosk",false);refresh=Math.max(100,Math.min(2000,prefs.getInt("refresh",200)));stale=Math.max(500,Math.min(60000,prefs.getInt("stale",3000)));page=prefs.getString("page","Main");try{JSONArray p=new JSONArray(prefs.getString("pages","[\"Main\"]"));for(int i=0;i<p.length()&&i<20;i++)pages.add(p.getString(i));}catch(JSONException ignored){}if(pages.isEmpty())pages.add("Main");if(!pages.contains(page))page=pages.get(0);
   try{JSONArray t=new JSONArray(prefs.getString("tags","[]"));for(int i=0;i<t.length()&&i<80;i++){String s=t.getString(i);if(validTag(s))tags.add(s);}}catch(JSONException ignored){}
-  try{JSONArray a=new JSONArray(prefs.getString("widgets","[]"));for(int i=0;i<a.length()&&i<80;i++)widgets.add(Widget.read(a.getJSONObject(i)));}catch(JSONException ignored){}
-  if(!prefs.contains("widgets")){Widget a=new Widget();a.title="Input speed";widgets.add(a);Widget b=new Widget();b.title="Input torque";b.item="MotorTorque";b.unit="Nm";b.max=1000;widgets.add(b);Widget c=new Widget();c.title="Running";c.item="Running";c.kind="LED";c.unit="";widgets.add(c);Widget d=new Widget();d.title="Speed trend";d.kind="Trend";widgets.add(d);}
+  try{JSONArray a=new JSONArray(prefs.getString("widgets","[]"));for(int i=0;i<a.length()&&i<300;i++)widgets.add(Widget.read(a.getJSONObject(i)));}catch(JSONException ignored){}
+  if(!prefs.contains("widgets")){Widget a=new Widget();a.title="Input speed";a.kind="Gauge";a.height=7;widgets.add(a);Widget b=new Widget();b.title="Input torque";b.kind="Gauge";b.height=7;b.item="MotorTorque";b.unit="Nm";b.max=1000;widgets.add(b);Widget c=new Widget();c.title="Running";c.item="Running";c.kind="LED";c.unit="";widgets.add(c);Widget d=new Widget();d.title="Speed trend";d.kind="Trend";widgets.add(d);}for(Widget w:widgets)if(!pages.contains(w.page))w.page=pages.get(0);
  }
- void save(){try{JSONArray a=new JSONArray();for(Widget w:widgets)a.put(w.json());prefs.edit().putString("host",host).putInt("port",port).putInt("columns",columns).putString("widgets",a.toString()).putString("tags",new JSONArray(tags).toString()).apply();}catch(JSONException e){toast("Layout save failed");}}
+ void save(){try{JSONArray a=new JSONArray();for(Widget w:widgets)a.put(w.json());prefs.edit().putString("host",host).putInt("port",port).putInt("columns",columns).putString("widgets",a.toString()).putString("tags",new JSONArray(tags).toString()).putString("pages",new JSONArray(pages).toString()).putString("page",page).putString("theme",theme).putBoolean("glass",glass).putBoolean("kiosk",kiosk).putInt("refresh",refresh).putInt("stale",stale).apply();}catch(JSONException e){toast("Layout save failed");}}
  void toast(String s){Toast.makeText(this,s,Toast.LENGTH_SHORT).show();}
- Button button(String s,Runnable r){Button b=new Button(this);b.setText(s);b.setAllCaps(false);b.setTextSize(12);b.setOnClickListener(v->r.run());return b;}
+ Button button(String s,Runnable r){Button b=new Button(this);b.setText(s);b.setAllCaps(false);b.setTextSize(12);b.setTextColor(INK);b.setBackground(glassCard());b.setMinHeight(dp(42));b.setPadding(dp(10),dp(4),dp(10),dp(4));b.setOnClickListener(v->r.run());return b;}
+ ArrayList<Widget> pageWidgets(){ArrayList<Widget> out=new ArrayList<>();for(Widget w:widgets)if(w.page.equals(page))out.add(w);return out;}
+ void navigate(String s){screen=s;makeUi();}
+ void action(LinearLayout row,String name,Runnable run){Button b=button(name,run);LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-2,dp(42));p.setMargins(dp(3),dp(3),dp(3),dp(3));row.addView(b,p);}
+ void actions(LinearLayout into,LinearLayout line){HorizontalScrollView h=new HorizontalScrollView(this);h.setHorizontalScrollBarEnabled(false);h.addView(line);into.addView(h);}
  void makeUi(){
-  root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setBackgroundColor(BG);root.setPadding(dp(10),dp(8),dp(10),dp(8));setContentView(root);
+  applyTheme();windowMode();panels.clear();tagViews.clear();alarmText=null;canvas=null;
+  root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{BG,dark?0xff132f38:0xffd6e9ef,BG}));root.setPadding(dp(10),dp(8),dp(10),dp(8));setContentView(root);
   LinearLayout header=new LinearLayout(this);header.setGravity(Gravity.CENTER_VERTICAL);
-  TextView title=label("LabVIEW  /  Front panel",18,INK);header.addView(title,new LinearLayout.LayoutParams(0,dp(48),1));header.addView(button(edit?"Run":"Edit",()->{edit=!edit;makeUi();}));
-  root.addView(header);
-  status=label("Disconnected",12,MUTED);status.setPadding(dp(6),dp(4),dp(6),dp(8));root.addView(status);
-  toolbar=new LinearLayout(this);toolbar.setOrientation(LinearLayout.HORIZONTAL);
-  toolbar.addView(button("Connect",this::connection));toolbar.addView(button("Disconnect",()->{wanted=false;demo=false;stopSession();histories.clear();}));
-  if(edit){toolbar.addView(button("+ Add",()->configure(null)));toolbar.addView(button("Tags",this::tagManager));toolbar.addView(button("Grid",()->{columns=columns==1?2:columns==2?3:1;save();render();}));}
-  if(edit){HorizontalScrollView h=new HorizontalScrollView(this);h.setHorizontalScrollBarEnabled(false);h.addView(toolbar);root.addView(h);TextView hint=label("Tap to configure • Hold and drag to reorder",11,MUTED);root.addView(hint);}
-  else {HorizontalScrollView h=new HorizontalScrollView(this);h.addView(toolbar);root.addView(h);}
-  scroll=new ScrollView(this);rows=new LinearLayout(this);rows.setOrientation(LinearLayout.VERTICAL);scroll.addView(rows);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));render();
- }
- void render(){rows.removeAllViews();panels.clear();
-  if(widgets.isEmpty()){rows.addView(label("No indicators. Switch to Edit and select + Add.",14,MUTED));return;}
-  int cols=Math.min(columns,Math.max(1,getResources().getConfiguration().screenWidthDp/110));
-  for(int i=0;i<widgets.size();i+=cols){
-   LinearLayout row=new LinearLayout(this);row.setOrientation(LinearLayout.HORIZONTAL);rows.addView(row,new LinearLayout.LayoutParams(-1,-2));
-   int height=155;for(int k=i;k<Math.min(i+cols,widgets.size());k++)if(widgets.get(k).kind.equals("Gauge"))height=230;
-   for(int j=0;j<cols;j++){
-    LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(height),1);lp.setMargins(dp(4),dp(4),dp(4),dp(4));
-    if(i+j>=widgets.size()){row.addView(new View(this),lp);continue;}
-    Widget w=widgets.get(i+j);Panel p=new Panel(w);panels.put(w.id,p);row.addView(p,lp);
-    if(edit){p.setOnClickListener(v->configure(w));p.setOnLongClickListener(v->v.startDragAndDrop(ClipData.newPlainText("indicator",w.id),new View.DragShadowBuilder(v),w.id,0));
-     p.setOnDragListener((v,e)->{switch(e.getAction()){case DragEvent.ACTION_DRAG_STARTED:return e.getLocalState() instanceof String;case DragEvent.ACTION_DRAG_ENTERED:v.setAlpha(.65f);return true;case DragEvent.ACTION_DRAG_EXITED:case DragEvent.ACTION_DRAG_ENDED:v.setAlpha(1);return true;case DragEvent.ACTION_DROP:v.setAlpha(1);String id=(String)e.getLocalState();int from=-1;for(int k=0;k<widgets.size();k++)if(widgets.get(k).id.equals(id))from=k;int to=widgets.indexOf(w);if(from>=0&&to>=0&&from!=to){Widget moved=widgets.remove(from);widgets.add(to,moved);save();render();}return true;default:return true;}});
-    }
-   }
+  TextView title=label(screen.equals("Dashboard")?"Front panel":screen,22,INK);title.setTypeface(null,android.graphics.Typeface.BOLD);title.setGravity(Gravity.CENTER_VERTICAL);header.addView(title,new LinearLayout.LayoutParams(0,dp(50),1));
+  if(screen.equals("Dashboard"))action(header,edit?"Run":"Edit",()->{edit=!edit;makeUi();});root.addView(header);
+  status=label("Disconnected",12,MUTED);status.setPadding(dp(8),dp(6),dp(8),dp(10));root.addView(status);
+  if(screen.equals("Dashboard")){
+   LinearLayout tabs=new LinearLayout(this);for(String pg:pages)action(tabs,(pg.equals(page)?"● ":"")+pg,()->{page=pg;save();makeUi();});if(edit)action(tabs,"＋ Pages",this::pageManager);actions(root,tabs);
+   if(edit){toolbar=new LinearLayout(this);action(toolbar,"＋ Indicator",()->configure(null));action(toolbar,"Pages",this::pageManager);action(toolbar,"Arrange",()->{for(Widget w:pageWidgets()){w.x=-1;w.y=-1;}normalize();save();render();});actions(root,toolbar);root.addView(label("Tap to configure · drag top-right to move · bottom-right to resize",11,MUTED));}
   }
+  scroll=new ScrollView(this);scroll.setFillViewport(false);rows=new LinearLayout(this);rows.setOrientation(LinearLayout.VERTICAL);scroll.addView(rows);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
+  if(!(kiosk&&!edit&&screen.equals("Dashboard"))){LinearLayout nav=new LinearLayout(this);for(String s:new String[]{"Dashboard","Tags","Trends","Alarms","Settings"}){Button b=button(s,()->navigate(s));b.setTextSize(10);b.setTextColor(s.equals(screen)?ACCENT:MUTED);b.setPadding(0,0,0,0);nav.addView(b,new LinearLayout.LayoutParams(0,dp(48),1));}root.addView(nav);}
+  render();
  }
- EditText field(LinearLayout box,String name,String value,int type){TextView l=label(name,12,MUTED);box.addView(l);EditText e=new EditText(this);e.setSingleLine(true);e.setText(value);e.setInputType(type);box.addView(e);return e;}
+ void normalize(){for(String pg:pages){int bottom=0;for(Widget w:widgets)if(w.page.equals(pg)&&w.y>=0)bottom=Math.max(bottom,Math.min(1000,w.y)+w.height);int col=0,row=bottom,rowH=0;for(Widget w:widgets)if(w.page.equals(pg)){w.cols=Math.max(3,Math.min(12,w.cols));w.height=Math.max(w.kind.equals("Gauge")?6:3,Math.min(16,w.height));if(w.x<0||w.y<0){if(col+w.cols>12){col=0;row+=rowH;rowH=0;}w.x=col;w.y=row;col+=w.cols;rowH=Math.max(rowH,w.height);}w.x=Math.max(0,Math.min(12-w.cols,w.x));w.y=Math.max(0,Math.min(1000-w.height,w.y));}}}
+ void render(){rows.removeAllViews();panels.clear();tagViews.clear();alarmText=null;canvas=null;
+  switch(screen){case "Tags":renderTags();return;case "Trends":renderTrends();return;case "Alarms":renderAlarms();return;case "Settings":renderSettings();return;}
+  normalize();ArrayList<Widget> visible=pageWidgets();if(visible.isEmpty()){rows.addView(label("No indicators. Switch to Edit and add an indicator.",14,MUTED));return;}
+  final FrameLayout area=new FrameLayout(this);canvas=area;rows.addView(area,new LinearLayout.LayoutParams(-1,dp(200)));
+  area.post(()->{if(canvas!=area||!screen.equals("Dashboard"))return;cell=Math.max(1,area.getWidth()/12);area.removeAllViews();int bottom=1;for(Widget w:pageWidgets()){Panel p=new Panel(w);panels.put(w.id,p);area.addView(p,position(w));bottom=Math.max(bottom,w.y+w.height);}area.getLayoutParams().height=dp(42*bottom+12);area.requestLayout();});
+ }
+ FrameLayout.LayoutParams position(Widget w){FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(Math.max(dp(32),w.cols*cell-dp(8)),dp(w.height*42-8));lp.leftMargin=w.x*cell+dp(4);lp.topMargin=dp(w.y*42+4);return lp;}
+ void pageManager(){String[] options={"Create","Rename current","Duplicate current","Delete current","Move left","Move right"};dialog().setTitle("Dashboard pages").setItems(options,(d,i)->{if(i<3){if(i!=1&&pages.size()>=20){toast("Maximum 20 pages");return;}if(i==2&&widgets.size()+pageWidgets().size()>300){toast("Maximum 300 widgets");return;}LinearLayout f=form();EditText e=field(f,"Page name",i==1?page:i==2?page+" copy":"",1);AlertDialog q=dialog().setTitle(options[i]).setView(f).setNegativeButton("Cancel",null).setPositiveButton("Save",null).create();q.setOnShowListener(z->q.getButton(-1).setOnClickListener(v->{String name=e.getText().toString().trim();if(name.isEmpty()||name.length()>40||(pages.contains(name)&&!(i==1&&name.equals(page)))){toast("Choose a unique page name");return;}String old=page;if(i==1){pages.set(pages.indexOf(old),name);for(Widget w:widgets)if(w.page.equals(old))w.page=name;}else{pages.add(name);if(i==2){for(Widget w:pageWidgets())try{Widget copy=Widget.read(w.json());copy.id=UUID.randomUUID().toString();copy.page=name;widgets.add(copy);}catch(JSONException ignored){}}}page=name;save();makeUi();q.dismiss();}));q.show();}
+  else if(i==3){if(pages.size()==1){toast("Keep at least one page");return;}dialog().setTitle("Delete "+page+"?").setMessage("All indicators on this page will be removed.").setNegativeButton("Cancel",null).setPositiveButton("Delete",(x,y)->{String old=page;widgets.removeIf(w->w.page.equals(old));pages.remove(old);page=pages.get(0);save();makeUi();restart();}).show();}
+  else{int from=pages.indexOf(page),to=from+(i==4?-1:1);if(to>=0&&to<pages.size()){Collections.swap(pages,from,to);save();makeUi();}}}).show();}
+ void renderTags(){LinearLayout line=new LinearLayout(this);action(line,"Manage tags",this::tagManager);action(line,"Connect",this::connection);actions(rows,line);EditText search=field(rows,"Search tags","",1);LinearLayout list=new LinearLayout(this);list.setOrientation(LinearLayout.VERTICAL);rows.addView(list);Runnable populate=()->{list.removeAllViews();tagViews.clear();String q=search.getText().toString().toLowerCase(Locale.ROOT);for(String item:allTags())if(item.toLowerCase(Locale.ROOT).contains(q)){LinearLayout card=form();card.setBackground(glassCard());card.addView(label(item,16,INK));TextView tv=label(tagSummary(item),12,MUTED);card.addView(tv);tagViews.put(item,tv);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.setMargins(0,dp(5),0,dp(5));list.addView(card,lp);card.setOnClickListener(v->showTag(item));}};search.addTextChangedListener(new android.text.TextWatcher(){public void beforeTextChanged(CharSequence s,int st,int c,int a){}public void onTextChanged(CharSequence s,int st,int b,int c){populate.run();}public void afterTextChanged(android.text.Editable e){}});populate.run();}
+ void showTag(String item){Session.Sample s=session==null?null:session.samples.get(item);LinearLayout f=form();f.addView(label(tagSummary(item),12,MUTED));if(s!=null&&s.value instanceof List){List<?> list=(List<?>)s.value;for(int i=0;i<Math.min(list.size(),256);i++)f.addView(label("["+i+"]   "+Binding.shortValue(list.get(i)),14,INK));if(list.size()>256)f.addView(label("Showing first 256 elements",12,MUTED));}dialog().setTitle(item).setView(wrap(f)).setPositiveButton("Close",null).show();}
+ void renderSettings(){rows.addView(label("Connection",18,INK));LinearLayout c=new LinearLayout(this);action(c,"Connect / Demo",this::connection);action(c,"Disconnect",()->{wanted=false;demo=false;stopSession();histories.clear();});actions(rows,c);rows.addView(label("Appearance",18,INK));LinearLayout themes=new LinearLayout(this);for(String t:new String[]{"System","Dark","Light"})action(themes,(theme.equals(t)?"● ":"")+t,()->{theme=t;save();makeUi();});actions(rows,themes);
+  CheckBox gl=new CheckBox(this);gl.setTextColor(INK);gl.setText("Glass-style cards");gl.setChecked(glass);gl.setOnCheckedChangeListener((v,on)->{glass=on;save();makeUi();});rows.addView(gl);
+  CheckBox k=new CheckBox(this);k.setTextColor(INK);k.setText("Immersive dashboard in Run mode");k.setChecked(kiosk);k.setOnCheckedChangeListener((v,on)->{kiosk=on;save();});rows.addView(k);
+  EditText rate=field(rows,"Refresh interval (ms)",String.valueOf(refresh),2),timeout=field(rows,"Stale timeout (ms)",String.valueOf(stale),2);rows.addView(button("Apply timing",()->{try{int r=Integer.parseInt(rate.getText().toString()),t=Integer.parseInt(timeout.getText().toString());if(r<100||r>2000||t<500||t>60000)throw new IllegalArgumentException();refresh=r;stale=t;save();toast("Timing saved");}catch(Exception e){toast("Refresh 100–2000; stale 500–60000 ms");}}));
+  renderBackup();rows.addView(label("Read-only DSTP · one server · no control writes",12,MUTED));
+ }
+ EditText field(LinearLayout box,String name,String value,int type){TextView l=label(name,12,MUTED);box.addView(l);EditText e=new EditText(this);e.setSingleLine(true);e.setTextColor(INK);e.setHintTextColor(MUTED);e.setText(value);e.setInputType(type);box.addView(e);return e;}
  LinearLayout form(){LinearLayout box=new LinearLayout(this);box.setOrientation(LinearLayout.VERTICAL);box.setPadding(dp(18),dp(8),dp(18),dp(8));return box;}
  ScrollView wrap(LinearLayout box){ScrollView s=new ScrollView(this);s.addView(box);return s;}
  void connection(){LinearLayout b=form();EditText h=field(b,"Tailscale IP or MagicDNS hostname",host,1);EditText p=field(b,"TCP port",String.valueOf(port),2);
   b.addView(label("Connect Tailscale separately. Use a trusted LAN or tailnet only.",12,MUTED));
-  AlertDialog d=new AlertDialog.Builder(this).setTitle("DataSocket connection").setView(wrap(b)).setNegativeButton("Cancel",null).setNeutralButton("Demo",(x,y)->{stopSession();wanted=false;demo=true;histories.clear();}).setPositiveButton("Connect",null).create();
+  AlertDialog d=dialog().setTitle("DataSocket connection").setView(wrap(b)).setNegativeButton("Cancel",null).setNeutralButton("Demo",(x,y)->{stopSession();wanted=false;demo=true;histories.clear();}).setPositiveButton("Connect",null).create();
   d.setOnShowListener(x->d.getButton(-1).setOnClickListener(v->{try{String a=h.getText().toString().trim();int n=Integer.parseInt(p.getText().toString());if(a.isEmpty()||a.contains("/")||a.contains(" ")||n<1||n>65535)throw new IllegalArgumentException();host=a;port=n;save();demo=false;wanted=true;restart();d.dismiss();}catch(Exception ex){toast("Enter a valid host and port");}}));d.show();
  }
  static boolean validTag(String a){return !a.isEmpty()&&a.length()<=512&&!a.startsWith("dstp://")&&!a.contains("\n")&&!a.contains("\r")&&java.nio.charset.StandardCharsets.ISO_8859_1.newEncoder().canEncode(a);}
@@ -86,7 +100,7 @@ public class MainActivity extends Activity {
   if(s==null)return session.ack.contains(item)?"Waiting for data":"Waiting for acknowledgement";
   if(s.error!=null)return s.error;
   if(!session.ack.contains(item))return "Waiting for acknowledgement";
-  String q=System.nanoTime()/1000000-s.time>3000?"STALE • ":"LIVE • ";
+  String q=System.nanoTime()/1000000-s.time>stale?"STALE • ":"LIVE • ";
   return q+Binding.describe(s.value)+" • "+Binding.preview(s.value);
  }
  void tagManager(){
@@ -94,15 +108,15 @@ public class MainActivity extends Activity {
   EditText names=new EditText(this);names.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE);names.setMinLines(4);names.setText(android.text.TextUtils.join("\n",tags));b.addView(names);
   b.addView(label("Subscribed tags (live snapshot)",14,INK));
   for(String item:allTags()){b.addView(label(item,13,INK));b.addView(label(tagSummary(item),11,MUTED));}
-  AlertDialog d=new AlertDialog.Builder(this).setTitle("DataSocket tags").setView(wrap(b)).setNegativeButton("Cancel",null).setNeutralButton("Refresh",(x,y)->tagManager()).setPositiveButton("Save",null).create();
+  AlertDialog d=dialog().setTitle("DataSocket tags").setView(wrap(b)).setNegativeButton("Cancel",null).setNeutralButton("Refresh",(x,y)->tagManager()).setPositiveButton("Save",null).create();
   d.setOnShowListener(x->d.getButton(-1).setOnClickListener(v->{LinkedHashSet<String> next=new LinkedHashSet<>();for(String line:names.getText().toString().split("\\r?\\n")){String s=line.trim();if(s.isEmpty())continue;if(!validTag(s)){toast("Invalid tag: "+s);return;}next.add(s);}if(next.size()>80){toast("Maximum 80 independent tags");return;}tags.clear();tags.addAll(next);save();restart();d.dismiss();}));d.show();
  }
  void configure(Widget original){
-  if(original==null&&widgets.size()>=80){toast("Maximum 80 indicators");return;}Widget w=original==null?new Widget():original;LinearLayout b=form();
+  if(original==null&&widgets.size()>=300){toast("Maximum 300 indicators");return;}Widget w=original==null?new Widget():original;if(original==null)w.page=page;LinearLayout b=form();
   EditText name=field(b,"Label",w.title,1);
   b.addView(label("Select a saved tag or enter an item name",12,MUTED));
   AutoCompleteTextView item=new AutoCompleteTextView(this);item.setSingleLine(true);item.setThreshold(0);item.setText(w.item);item.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_dropdown_item_1line,new ArrayList<>(allTags())));b.addView(item);
-  b.addView(button("Choose tag",()->{String[] available=allTags().toArray(new String[0]);if(available.length==0){toast("No saved tags");return;}new AlertDialog.Builder(this).setTitle("Select DataSocket tag").setItems(available,(x,i)->item.setText(available[i])).show();}));
+  b.addView(button("Choose tag",()->{String[] available=allTags().toArray(new String[0]);if(available.length==0){toast("No saved tags");return;}dialog().setTitle("Select DataSocket tag").setItems(available,(x,i)->item.setText(available[i])).show();}));
   EditText index=field(b,"Array index (blank = direct / whole array)",w.index<0?"":String.valueOf(w.index),2);
   TextView preview=label("",12,MUTED);b.addView(preview);
   Runnable updatePreview=()->{String s=item.getText().toString().trim();preview.setText(tagSummary(s));};
@@ -110,26 +124,26 @@ public class MainActivity extends Activity {
   EditText unit=field(b,"Unit",w.unit,1);
   b.addView(label("Indicator type",12,MUTED));Spinner kind=new Spinner(this);kind.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,KINDS));kind.setSelection(Math.max(0,Arrays.asList(KINDS).indexOf(w.kind)));b.addView(kind);
   EditText min=field(b,"Minimum",String.valueOf(w.min),8194|4096),max=field(b,"Maximum",String.valueOf(w.max),8194|4096),dec=field(b,"Decimal places (0–6)",String.valueOf(w.decimals),2);
-  AlertDialog.Builder builder=new AlertDialog.Builder(this).setTitle(original==null?"Add indicator":"Configure indicator").setView(wrap(b)).setNegativeButton("Cancel",null).setPositiveButton("Save",null);
+  AlertDialog.Builder builder=dialog().setTitle(original==null?"Add indicator":"Configure indicator").setView(wrap(b)).setNegativeButton("Cancel",null).setPositiveButton("Save",null);
   if(original!=null)builder.setNeutralButton("Delete",(x,y)->{widgets.remove(w);histories.removeIf(k->k.id.equals(w.id));save();render();restart();});
   AlertDialog d=builder.create();d.setOnShowListener(x->d.getButton(-1).setOnClickListener(v->{try{
    String a=item.getText().toString().trim(),n=name.getText().toString().trim();double lo=Double.parseDouble(min.getText().toString()),hi=Double.parseDouble(max.getText().toString());int digits=Integer.parseInt(dec.getText().toString());String ix=index.getText().toString().trim();int idx=ix.isEmpty()?-1:Integer.parseInt(ix);if(!ix.isEmpty()&&(idx<0||idx>65535))throw new IllegalArgumentException();
    if(a.isEmpty()||a.length()>512||a.startsWith("dstp://")||!java.nio.charset.StandardCharsets.ISO_8859_1.newEncoder().canEncode(a)||n.isEmpty()||!Double.isFinite(lo)||!Double.isFinite(hi)||!(hi>lo)||!Double.isFinite(hi-lo)||digits<0||digits>6)throw new IllegalArgumentException();
    w.index=idx;w.title=n;w.item=a;w.unit=unit.getText().toString();w.kind=kind.getSelectedItem().toString();w.min=lo;w.max=hi;w.decimals=digits;
-   if(original==null)widgets.add(w);histories.removeIf(k->k.id.equals(w.id));save();render();restart();d.dismiss();
+   if(original==null)widgets.add(w);normalize();histories.removeIf(k->k.id.equals(w.id));save();render();restart();d.dismiss();
   }catch(Exception e){toast("Check item, label, range and decimals");}}));d.show();
  }
  void stopSession(){if(session!=null){session.close();session=null;}}
  void restart(){stopSession();histories.clear();if(!wanted||demo)return;Set<String> items=allTags();if(items.isEmpty())return;session=new Session();session.start(host,port,items);}
  final Runnable tick=new Runnable(){public void run(){if(status!=null){status.setText(demo?"DEMO • simulated values":session==null?"Disconnected":session.status+"  •  "+host+":"+port);status.setTextColor(demo?WARN:MUTED);}
-  for(Panel p:panels.values())p.invalidate();ui.postDelayed(this,200);}};
+  for(Panel p:panels.values())p.invalidate();for(Map.Entry<String,TextView> e:tagViews.entrySet())e.getValue().setText(tagSummary(e.getKey()));ui.postDelayed(this,refresh);}};
  @Override protected void onStart(){super.onStart();if(wanted&&!demo&&session==null)restart();}
  @Override protected void onStop(){stopSession();super.onStop();}
  @Override protected void onDestroy(){ui.removeCallbacks(tick);stopSession();super.onDestroy();}
- @Override public void onConfigurationChanged(android.content.res.Configuration c){super.onConfigurationChanged(c);render();}
+ @Override public void onConfigurationChanged(android.content.res.Configuration c){super.onConfigurationChanged(c);makeUi();}
  class Panel extends View {
   final Widget w;final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
-  Panel(Widget w){super(MainActivity.this);this.w=w;setBackground(shape(CARD,10));setContentDescription(w.title+" "+w.kind);}
+  Panel(Widget w){super(MainActivity.this);this.w=w;setBackground(glassCard());setContentDescription(w.title+" "+w.kind);}
   void text(Canvas c,String s,float x,float y,int color,float size){p.setColor(color);p.setTextSize(dp(size));p.setStyle(Paint.Style.FILL);c.drawText(s,x,y,p);}
   String fit(String s,float max,float size){p.setTextSize(dp(size));if(p.measureText(s)<=max)return s;int n=p.breakText(s,true,Math.max(0,max-p.measureText("…")),null);return s.substring(0,Math.max(0,n))+"…";}
   double fraction(double n){return Math.max(0,Math.min(1,(n-w.min)/(w.max-w.min)));}
@@ -141,10 +155,10 @@ public class MainActivity extends Activity {
   void dial(Canvas c,Double value,float left,float right,float bottom,String issue){
    float cx=getWidth()/2f,top=dp(46),r=Math.min((right-left)/2-dp(5),(bottom-top-dp(49))/2),cy=top+r;
    if(r<dp(23)){centered(c,value==null?"—":format(value),cx,dp(90),INK,20);return;}
-   p.setStyle(Paint.Style.FILL);p.setColor(0xff111c28);c.drawCircle(cx,cy,r+dp(3),p);
-   p.setColor(0xff34495d);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(dp(1));c.drawCircle(cx,cy,r+dp(3),p);
+   p.setStyle(Paint.Style.FILL);p.setColor(FACE);c.drawCircle(cx,cy,r+dp(3),p);
+   p.setColor(BORDER);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(dp(1));c.drawCircle(cx,cy,r+dp(3),p);
    RectF arc=new RectF(cx-r+dp(6),cy-r+dp(6),cx+r-dp(6),cy+r-dp(6));
-   p.setStrokeCap(Paint.Cap.ROUND);p.setStrokeWidth(dp(5));p.setColor(0xff42566b);c.drawArc(arc,DialScale.START,DialScale.SWEEP,false,p);
+   p.setStrokeCap(Paint.Cap.ROUND);p.setStrokeWidth(dp(5));p.setColor(TRACK);c.drawArc(arc,DialScale.START,DialScale.SWEEP,false,p);
    boolean rangeOk=value!=null&&!DialScale.outside(value,w.min,w.max);
    if(value!=null){p.setColor(rangeOk?ACCENT:WARN);c.drawArc(arc,DialScale.START,(float)(DialScale.SWEEP*DialScale.fraction(value,w.min,w.max)),false,p);}
    p.setStrokeCap(Paint.Cap.BUTT);
@@ -161,7 +175,7 @@ public class MainActivity extends Activity {
     double angle=Math.toRadians(DialScale.angle(value,w.min,w.max));float dx=(float)Math.cos(angle),dy=(float)Math.sin(angle),length=r-dp(17);
     Path needle=new Path();needle.moveTo(cx+length*dx,cy+length*dy);needle.lineTo(cx-dy*dp(3)-dx*dp(7),cy+dx*dp(3)-dy*dp(7));needle.lineTo(cx+dy*dp(3)-dx*dp(7),cy-dx*dp(3)-dy*dp(7));needle.close();
     p.setStyle(Paint.Style.FILL);p.setColor(rangeOk?0xffff735c:WARN);c.drawPath(needle,p);
-    p.setColor(INK);c.drawCircle(cx,cy,dp(5),p);p.setColor(0xff27394b);c.drawCircle(cx,cy,dp(2),p);
+    p.setColor(INK);c.drawCircle(cx,cy,dp(5),p);p.setColor(FACE);c.drawCircle(cx,cy,dp(2),p);
    }
    String number=value==null?"—":format(value);
    centered(c,fit(number,right-left,23),cx,bottom-dp(30),value==null?MUTED:rangeOk?INK:WARN,23);
@@ -171,7 +185,7 @@ public class MainActivity extends Activity {
   @Override protected void onDraw(Canvas c){super.onDraw(c);float x=dp(10),right=getWidth()-x,y=dp(24),bottom=getHeight()-dp(12);
    text(c,fit(w.title,right-x,13),x,y,INK,13);text(c,fit(w.item+(w.index>=0?"["+w.index+"]":""),right-x,10),x,y+dp(15),MUTED,10);
    long now=System.nanoTime()/1000000;Session.Sample sample=session==null?null:session.samples.get(w.item);
-   Object value=sample==null?null:sample.value;String quality=sample==null?"NO DATA":sample.error!=null?"ERROR":now-sample.time>3000?"STALE":!session.ack.contains(w.item)?"AWAIT ACK":"LIVE";
+   Object value=sample==null?null:sample.value;String quality=sample==null?"NO DATA":sample.error!=null?"ERROR":now-sample.time>stale?"STALE":!session.ack.contains(w.item)?"AWAIT ACK":"LIVE";
    String bindingError=null;
    if(demo){double f=(Math.sin(now/2000.0+w.item.hashCode()%9+w.index)+1)/2;value=w.kind.equals("LED")?f>.5:w.kind.equals("Text")?"Test running":w.kind.equals("Array")?Arrays.asList(w.min,w.min+f*(w.max-w.min),w.max):w.min+f*(w.max-w.min);quality="DEMO";}
    else if(quality.equals("LIVE")){try{value=Binding.select(value,w.index,w.kind);}catch(IllegalArgumentException e){quality="BIND ERROR";bindingError=e.getMessage();value=null;}}
@@ -184,14 +198,14 @@ public class MainActivity extends Activity {
     List<Double> points=new ArrayList<>();if(value instanceof List){for(Object o:(List<?>)value){if(o instanceof Number&&Double.isFinite(((Number)o).doubleValue()))points.add(((Number)o).doubleValue());else points.add(Double.NaN);if(points.size()>=1024)break;}}
     else if(value instanceof Number&&w.kind.equals("Trend")){SampleHistory h=history(w.id);long stamp=demo?now:sample.time;if(stamp!=h.last){h.last=stamp;h.values.add(((Number)value).doubleValue());while(h.values.size()>120)h.values.remove();}points.addAll(h.values);}
     else {text(c,"TYPE MISMATCH",x,dp(82),WARN,11);return;}
-    float top=dp(50),bt=bottom-dp(15);p.setColor(0xff42566b);p.setStrokeWidth(dp(1));c.drawLine(x,bt,right,bt,p);c.drawLine(x,top,x,bt,p);p.setColor(ACCENT);p.setStrokeWidth(dp(2));
+    float top=dp(50),bt=bottom-dp(15);p.setColor(TRACK);p.setStrokeWidth(dp(1));c.drawLine(x,bt,right,bt,p);c.drawLine(x,top,x,bt,p);p.setColor(ACCENT);p.setStrokeWidth(dp(2));
     for(int i=1;i<points.size();i++){double a=points.get(i-1),b=points.get(i);if(Double.isFinite(a)&&Double.isFinite(b))c.drawLine(x+(right-x)*(i-1)/(points.size()-1),bt-(bt-top)*(float)fraction(a),x+(right-x)*i/(points.size()-1),bt-(bt-top)*(float)fraction(b),p);}return;
    }
    if(w.kind.equals("Text")){text(c,fit(String.valueOf(value),right-x,16),x,dp(82),INK,16);return;}
    if(!(value instanceof Number)||!Double.isFinite(((Number)value).doubleValue())){text(c,"TYPE MISMATCH",x,dp(82),WARN,11);return;}
    double n=((Number)value).doubleValue();String number=format(value);
    text(c,fit(number,right-x,24),x,dp(76),INK,24);text(c,fit(w.unit,right-x,11),x,dp(93),MUTED,11);
-   if(w.kind.equals("Bar")){float top=dp(105),bt=top+dp(8);p.setColor(0xff42566b);c.drawRoundRect(x,top,right,bt,dp(4),dp(4),p);p.setColor(ACCENT);c.drawRoundRect(x,top,x+(right-x)*(float)fraction(n),bt,dp(4),dp(4),p);}
+   if(w.kind.equals("Bar")){float top=dp(105),bt=top+dp(8);p.setColor(TRACK);c.drawRoundRect(x,top,right,bt,dp(4),dp(4),p);p.setColor(ACCENT);c.drawRoundRect(x,top,x+(right-x)*(float)fraction(n),bt,dp(4),dp(4),p);}
   }
  }
 }
