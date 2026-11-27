@@ -15,3 +15,6 @@ Initial version: one server per dashboard, up to 80 indicators, responsive reord
 
 ## Tag mapping
 Tags menu: enter multiple item names (one per line), save, connect; snapshot shows detected data type, array length and first six indexed values. Indicators can bind by choosing a tag or typing an item name. A blank index means direct scalar/whole numeric array; a nonnegative index selects one element (zero-based). Invalid index/type is shown as a binding error, never silently substituted. Indicator tags and independently configured tags share one deduplicated subscription set. Multiple tags on one host are supported, not multiple servers. Tags are user-entered, not server-discovered.
+
+## Dependency-free CI build
+GitHub Actions now runs `bash ci/test-protocol.sh` and `bash ci/build-apk.sh` using JDK 17 and Android SDK 35 / Build Tools 35.0.0, without Gradle or Maven. Gradle files remain for Android Studio. APK is debug-signed, and CI uses a newly generated key unless a persistent debug keystore is supplied; upgrading across separately signed builds requires uninstalling the previous app (which deletes saved app data). The APK is verified with apksigner before upload. Production signing is not configured.

@@ -16,9 +16,11 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.9'
+      - name: Standalone Java protocol tests
+        run: |
+          set -o pipefail
+          mkdir -p android-dashboard/app/build/test-results
+          bash android-dashboard/ci/test-protocol.sh | tee android-dashboard/app/build/test-results/protocol.txt
       - uses: android-actions/setup-android@v3
         with:
           packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
@@ -28,9 +30,8 @@ jobs:
           sdkmanager --version
           test -f "$ANDROID_HOME/platforms/android-35/android.jar"
           test -x "$ANDROID_HOME/build-tools/35.0.0/aapt2"
-      - name: Unit tests and APK
-        working-directory: android-dashboard
-        run: gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug
+      - name: Build signed debug APK without Gradle
+        run: bash android-dashboard/ci/build-apk.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:
