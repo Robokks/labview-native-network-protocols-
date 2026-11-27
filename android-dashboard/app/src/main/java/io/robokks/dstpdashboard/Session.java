@@ -10,13 +10,14 @@ final class Session implements AutoCloseable {
  final Set<String> ack=ConcurrentHashMap.newKeySet();
  volatile String status="Disconnected";volatile boolean running;volatile Socket socket;
  private Thread worker;
- synchronized void start(String host,int port,Set<String> items){
+ synchronized void start(String host,int port,Set<String> items){start(host,port,items,new NativeProtocols.Config(NativeProtocols.DSTP,"","","","",""));}
+ synchronized void start(String host,int port,Set<String> items,NativeProtocols.Config config){
   if(running)throw new IllegalStateException("Already started");running=true;
-  worker=new Thread(()->loop(host,port,new LinkedHashSet<>(items)),"dstp-reader");worker.start();
+  worker=new Thread(()->loop(host,port,new LinkedHashSet<>(items),config),"dstp-reader");worker.start();
  }
- private void loop(String host,int port,Set<String> items){
+ private void loop(String host,int port,Set<String> items,NativeProtocols.Config config){
   while(running){samples.clear();ack.clear();status="Connecting";
-   try(Socket s=new Socket()){
+   try{if(config.protocol.equals(NativeProtocols.PSP)){NativeProtocols.psp(this,host,port,items,config);}else if(config.protocol.equals(NativeProtocols.STREAM)){NativeProtocols.streams(this,host,port,items,config);}else try(Socket s=new Socket()){
     socket=s;if(!running)break;s.connect(new InetSocketAddress(host,port),5000);s.setSoTimeout(5000);s.setTcpNoDelay(true);
     InputStream in=new BufferedInputStream(s.getInputStream());OutputStream out=s.getOutputStream();
     out.write(Dstp.hello(1));out.write(Dstp.hello(2));out.flush();
@@ -29,7 +30,7 @@ final class Session implements AutoCloseable {
      if(m.op==6)samples.put(m.item,new Sample(m.value,m.error));
      if(!ack.isEmpty())status="Connected ("+ack.size()+"/"+items.size()+")";
     }
-   }catch(Exception e){status="Retry: "+e.getClass().getSimpleName();samples.clear();ack.clear();}
+   }}catch(Exception e){status="Retry: "+(e.getMessage()==null?e.getClass().getSimpleName():e.getMessage());samples.clear();ack.clear();}
    finally{socket=null;}
    if(running)try{Thread.sleep(2000);}catch(InterruptedException e){break;}
   }status="Disconnected";samples.clear();ack.clear();
