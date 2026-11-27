@@ -59,8 +59,9 @@ public class MainActivity extends Activity {
   int cols=Math.min(columns,Math.max(1,getResources().getConfiguration().screenWidthDp/110));
   for(int i=0;i<widgets.size();i+=cols){
    LinearLayout row=new LinearLayout(this);row.setOrientation(LinearLayout.HORIZONTAL);rows.addView(row,new LinearLayout.LayoutParams(-1,-2));
+   int height=155;for(int k=i;k<Math.min(i+cols,widgets.size());k++)if(widgets.get(k).kind.equals("Gauge"))height=230;
    for(int j=0;j<cols;j++){
-    LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(155),1);lp.setMargins(dp(4),dp(4),dp(4),dp(4));
+    LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(height),1);lp.setMargins(dp(4),dp(4),dp(4),dp(4));
     if(i+j>=widgets.size()){row.addView(new View(this),lp);continue;}
     Widget w=widgets.get(i+j);Panel p=new Panel(w);panels.put(w.id,p);row.addView(p,lp);
     if(edit){p.setOnClickListener(v->configure(w));p.setOnLongClickListener(v->v.startDragAndDrop(ClipData.newPlainText("indicator",w.id),new View.DragShadowBuilder(v),w.id,0));
@@ -133,6 +134,40 @@ public class MainActivity extends Activity {
   String fit(String s,float max,float size){p.setTextSize(dp(size));if(p.measureText(s)<=max)return s;int n=p.breakText(s,true,Math.max(0,max-p.measureText("…")),null);return s.substring(0,Math.max(0,n))+"…";}
   double fraction(double n){return Math.max(0,Math.min(1,(n-w.min)/(w.max-w.min)));}
   String format(Object v){if(v instanceof Number){double n=((Number)v).doubleValue();return Double.isFinite(n)?String.format(Locale.US,"%."+w.decimals+"f",n):"Invalid";}return String.valueOf(v);}
+  void centered(Canvas c,String s,float x,float y,int color,float size){
+   p.setTextAlign(Paint.Align.CENTER);text(c,s,x,y,color,size);p.setTextAlign(Paint.Align.LEFT);
+  }
+  String scaleText(double v){double a=Math.abs(v);if(a>=100000||(a>0&&a<0.01))return String.format(Locale.US,"%.2g",v);java.text.DecimalFormat f=new java.text.DecimalFormat("0.##",java.text.DecimalFormatSymbols.getInstance(Locale.US));return f.format(v);}
+  void dial(Canvas c,Double value,float left,float right,float bottom,String issue){
+   float cx=getWidth()/2f,top=dp(46),r=Math.min((right-left)/2-dp(5),(bottom-top-dp(49))/2),cy=top+r;
+   if(r<dp(23)){centered(c,value==null?"—":format(value),cx,dp(90),INK,20);return;}
+   p.setStyle(Paint.Style.FILL);p.setColor(0xff111c28);c.drawCircle(cx,cy,r+dp(3),p);
+   p.setColor(0xff34495d);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(dp(1));c.drawCircle(cx,cy,r+dp(3),p);
+   RectF arc=new RectF(cx-r+dp(6),cy-r+dp(6),cx+r-dp(6),cy+r-dp(6));
+   p.setStrokeCap(Paint.Cap.ROUND);p.setStrokeWidth(dp(5));p.setColor(0xff42566b);c.drawArc(arc,DialScale.START,DialScale.SWEEP,false,p);
+   boolean rangeOk=value!=null&&!DialScale.outside(value,w.min,w.max);
+   if(value!=null){p.setColor(rangeOk?ACCENT:WARN);c.drawArc(arc,DialScale.START,(float)(DialScale.SWEEP*DialScale.fraction(value,w.min,w.max)),false,p);}
+   p.setStrokeCap(Paint.Cap.BUTT);
+   int ticks=20;for(int i=0;i<=ticks;i++){
+    double angle=Math.toRadians(DialScale.START+DialScale.SWEEP*i/(double)ticks);
+    boolean major=i%5==0;float outer=r-dp(12),inner=outer-dp(major?7:3);
+    p.setColor(major?INK:MUTED);p.setStrokeWidth(dp(major?1.5f:0.8f));c.drawLine(cx+outer*(float)Math.cos(angle),cy+outer*(float)Math.sin(angle),cx+inner*(float)Math.cos(angle),cy+inner*(float)Math.sin(angle),p);
+    if(major&&(r>=dp(60)||i==0||i==10||i==20)){
+     float rr=r-dp(24),xx=cx+rr*(float)Math.cos(angle),yy=cy+rr*(float)Math.sin(angle)+dp(3);
+     centered(c,scaleText(w.min+(w.max-w.min)*i/(double)ticks),xx,yy,MUTED,r>=dp(60)?9:7);
+    }
+   }
+   if(value!=null){
+    double angle=Math.toRadians(DialScale.angle(value,w.min,w.max));float dx=(float)Math.cos(angle),dy=(float)Math.sin(angle),length=r-dp(17);
+    Path needle=new Path();needle.moveTo(cx+length*dx,cy+length*dy);needle.lineTo(cx-dy*dp(3)-dx*dp(7),cy+dx*dp(3)-dy*dp(7));needle.lineTo(cx+dy*dp(3)-dx*dp(7),cy-dx*dp(3)-dy*dp(7));needle.close();
+    p.setStyle(Paint.Style.FILL);p.setColor(rangeOk?0xffff735c:WARN);c.drawPath(needle,p);
+    p.setColor(INK);c.drawCircle(cx,cy,dp(5),p);p.setColor(0xff27394b);c.drawCircle(cx,cy,dp(2),p);
+   }
+   String number=value==null?"—":format(value);
+   centered(c,fit(number,right-left,23),cx,bottom-dp(30),value==null?MUTED:rangeOk?INK:WARN,23);
+   String detail=issue!=null?issue:value!=null&&!rangeOk?"OUT OF RANGE"+(w.unit.isEmpty()?"":" · "+w.unit):w.unit;
+   centered(c,fit(detail,right-left,11),cx,bottom-dp(15),issue!=null||value!=null&&!rangeOk?WARN:MUTED,11);
+  }
   @Override protected void onDraw(Canvas c){super.onDraw(c);float x=dp(10),right=getWidth()-x,y=dp(24),bottom=getHeight()-dp(12);
    text(c,fit(w.title,right-x,13),x,y,INK,13);text(c,fit(w.item+(w.index>=0?"["+w.index+"]":""),right-x,10),x,y+dp(15),MUTED,10);
    long now=System.nanoTime()/1000000;Session.Sample sample=session==null?null:session.samples.get(w.item);
@@ -142,6 +177,7 @@ public class MainActivity extends Activity {
    else if(quality.equals("LIVE")){try{value=Binding.select(value,w.index,w.kind);}catch(IllegalArgumentException e){quality="BIND ERROR";bindingError=e.getMessage();value=null;}}
    boolean good=quality.equals("LIVE")||quality.equals("DEMO");int color=good?ACCENT:WARN;
    text(c,quality,x,bottom,color,10);
+   if(w.kind.equals("Gauge")){Double v=good&&value instanceof Number&&Double.isFinite(((Number)value).doubleValue())?((Number)value).doubleValue():null;String issue=bindingError!=null?bindingError:sample!=null&&sample.error!=null?sample.error:good&&v==null?"Numeric value required":null;dial(c,v,x,right,bottom,issue);return;}
    if(value==null||!good){text(c,"—",x,dp(86),MUTED,28);if(bindingError!=null)text(c,fit(bindingError,right-x,10),x,dp(108),WARN,10);else if(sample!=null&&sample.error!=null)text(c,fit(sample.error,right-x,10),x,dp(108),WARN,10);return;}
    if(w.kind.equals("LED")){boolean valid=value instanceof Boolean||value instanceof Number;if(!valid){text(c,"TYPE MISMATCH",x,dp(82),WARN,11);return;}boolean on=value instanceof Boolean?(Boolean)value:((Number)value).doubleValue()!=0;p.setColor(on?ACCENT:0xff64748b);c.drawCircle(x+dp(14),dp(78),dp(12),p);text(c,on?"ON":"OFF",x+dp(32),dp(83),INK,16);return;}
    if(w.kind.equals("Trend")||w.kind.equals("Array")){
@@ -155,7 +191,7 @@ public class MainActivity extends Activity {
    if(!(value instanceof Number)||!Double.isFinite(((Number)value).doubleValue())){text(c,"TYPE MISMATCH",x,dp(82),WARN,11);return;}
    double n=((Number)value).doubleValue();String number=format(value);
    text(c,fit(number,right-x,24),x,dp(76),INK,24);text(c,fit(w.unit,right-x,11),x,dp(93),MUTED,11);
-   if(w.kind.equals("Gauge")||w.kind.equals("Bar")){float top=dp(105),bt=top+dp(8);p.setColor(0xff42566b);c.drawRoundRect(x,top,right,bt,dp(4),dp(4),p);p.setColor(ACCENT);c.drawRoundRect(x,top,x+(right-x)*(float)fraction(n),bt,dp(4),dp(4),p);}
+   if(w.kind.equals("Bar")){float top=dp(105),bt=top+dp(8);p.setColor(0xff42566b);c.drawRoundRect(x,top,right,bt,dp(4),dp(4),p);p.setColor(ACCENT);c.drawRoundRect(x,top,x+(right-x)*(float)fraction(n),bt,dp(4),dp(4),p);}
   }
  }
 }

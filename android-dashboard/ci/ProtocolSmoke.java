@@ -32,6 +32,7 @@ public class ProtocolSmoke {
     for(String tag:Arrays.asList("speed","status")){byte[] o=Dstp.readFrame(in);if(Dstp.wrap(o).getInt(o.length-4)!=3)throw new IOException("Not mode 3");byte[] item=Dstp.str(tag);out.write(Dstp.packet(new int[]{3,9,3},Dstp.le(8+item.length).putInt(12).put(item).putInt(3).array()));out.write(tag.equals("speed")?array(tag,0x204,2,Dstp.le(16).putDouble(123.5).putDouble(7).array()):array(tag,0x201,2,new byte[]{(byte)255,0}));out.flush();}Thread.sleep(3000);}catch(Exception ignored){}});
    peer.setDaemon(true);peer.start();try(Session c=new Session()){c.start("127.0.0.1",server.getLocalPort(),new LinkedHashSet<>(Arrays.asList("speed","status")));long end=System.nanoTime()+2500000000L;while(c.samples.size()<2&&System.nanoTime()<end)Thread.sleep(20);eq(2,c.samples.size());eq(2,c.ack.size());eq(123.5,Binding.select(c.samples.get("speed").value,0,"Numeric"));eq(false,Binding.select(c.samples.get("status").value,1,"LED"));}
   }
+  eq(135.0,DialScale.angle(0,0,3000));eq(270.0,DialScale.angle(1500,0,3000));eq(405.0,DialScale.angle(3000,0,3000));eq(135.0,DialScale.angle(-5,0,3000));eq(405.0,DialScale.angle(5000,0,3000));eq(270.0,DialScale.angle(0,-100,100));eq(true,DialScale.outside(5000,0,3000));eq(false,DialScale.outside(3000,0,3000));bad(()->DialScale.angle(0,10,10));
   System.out.println("PASS: "+passed+" checks");
  }
 }
